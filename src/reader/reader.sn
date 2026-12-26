@@ -1,0 +1,5 @@
+// The root file of the xlsx package's reader folder: the Arabic spellings of its modules.
+
+module styles { ar: أنماط };
+module workbook { ar: مصنف };
+module worksheet { ar: ورقة };

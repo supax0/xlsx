@@ -1,0 +1,21 @@
+// Excel workbooks (.xlsx, ECMA-376 SpreadsheetML): reading and writing.
+module cell { ar: خلية };
+module dates { ar: تواريخ };
+module error { ar: أخطاء };
+module formula { ar: صيغة };
+module reader { ar: قارئ };
+module string_escape { ar: هروب_النص };
+module style { ar: نمط };
+module workbook { ar: مصنف };
+module worksheet { ar: ورقة };
+module writer { ar: كاتب };
+
+عام استورد مصنفات_إكسل.خلية;
+عام استورد مصنفات_إكسل.تواريخ;
+عام استورد مصنفات_إكسل.صيغة;
+عام استورد مصنفات_إكسل.نمط;
+عام استورد مصنفات_إكسل.مصنف;
+عام استورد مصنفات_إكسل.أخطاء;
+عام استورد مصنفات_إكسل.قارئ.مصنف;
+عام استورد مصنفات_إكسل.كاتب.مصنف;
+عام استورد مصنفات_إكسل.ورقة;

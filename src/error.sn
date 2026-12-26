@@ -1,0 +1,73 @@
+// What can be wrong with a workbook.
+استورد تغليف_مفتوح.أخطاء;
+استورد المكتبة.شرائح.وصل;
+
+عام تعداد خطأ_مصنف {
+    // The file around the workbook: the archive, its parts and their XML.
+    حزمة_الملف بنوع خطأ_حزمة_مفتوحة،
+    ليس_مصنفا،
+    // The text names the sheet and the cell.
+    خلية_غير_صالحة بنوع نص،
+    ورقة_غير_صالحة بنوع نص،
+    // One text or formula that stands for many cells can grow without end.
+    نصوص_كثيرة،
+    بلا_أوراق،
+    // Empty, longer than 31 UTF-16 units, or with one of the characters * ? : [ ] \ /
+    اسم_ورقة_غير_صالح بنوع نص،
+    اسم_ورقة_مكرر بنوع نص،
+    // Beyond row 1048576 or column XFD.
+    خارج_الورقة بنوع نص،
+    // A cell holds 32767 UTF-16 units at most.
+    نص_طويل بنوع نص،
+    // The format has no infinity and no value that is not a number.
+    غير_منته بنوع نص،
+    مجالات_متداخلة بنوع نص،
+    نمط_مجهول بنوع نص،
+    رابط_طويل بنوع نص،
+    اسم_غير_صالح بنوع نص
+}
+
+نفذ خطأ_مصنف {
+    عام عرف الرسالة مرادف message(هذا: &الذات): نص {
+        أرجع طابق *هذا مع
+        | خطأ_مصنف.حزمة_الملف(الخطأ) -> الخطأ.الرسالة()
+        | خطأ_مصنف.ليس_مصنفا -> "the package holds no workbook"
+        | خطأ_مصنف.خلية_غير_صالحة(المكان) -> صل_نصين(&"the cell is damaged: "، &المكان)
+        | خطأ_مصنف.ورقة_غير_صالحة(الاسم) -> صل_نصين(&"the sheet is damaged: "، &الاسم)
+        | خطأ_مصنف.نصوص_كثيرة -> "the texts of the cells are larger than 1 GiB together"
+        | خطأ_مصنف.بلا_أوراق -> "a workbook needs a sheet that is visible"
+        | خطأ_مصنف.اسم_ورقة_غير_صالح(الاسم) -> صل_نصين(&"invalid sheet name: "، &الاسم)
+        | خطأ_مصنف.اسم_ورقة_مكرر(الاسم) -> صل_نصين(&"two sheets have the same name: "، &الاسم)
+        | خطأ_مصنف.خارج_الورقة(المكان) -> صل_نصين(&"outside the sheet: "، &المكان)
+        | خطأ_مصنف.نص_طويل(المكان) -> صل_نصين(&"the text is too long for a cell: "، &المكان)
+        | خطأ_مصنف.غير_منته(المكان) -> صل_نصين(&"the number is not finite: "، &المكان)
+        | خطأ_مصنف.مجالات_متداخلة(المكان) -> صل_نصين(&"merged ranges need two cells and may not overlap: "، &المكان)
+        | خطأ_مصنف.نمط_مجهول(المكان) -> صل_نصين(&"the workbook has no such style: "، &المكان)
+        | خطأ_مصنف.رابط_طويل(المكان) -> صل_نصين(&"the link is too long: "، &المكان)
+        | خطأ_مصنف.اسم_غير_صالح(الاسم) -> صل_نصين(&"invalid defined name: "، &الاسم);
+    }
+}
+
+// A result of the package layer as a result of this one.
+عام عرف من_الحزمة<ن>(الحصيلة: نتيجة ن، خطأ_حزمة_مفتوحة): نتيجة ن، خطأ_مصنف {
+    طابق الحصيلة مع
+    | نجح(القيمة) -> { أرجع نجح(القيمة); }
+    | فشل(الخطأ) -> { أرجع فشل(خطأ_مصنف.حزمة_الملف(الخطأ)); };
+}
+
+عام مرادف workbook_error = خطأ_مصنف;
+عام مرادف workbook_error.package = خطأ_مصنف.حزمة_الملف;
+عام مرادف workbook_error.not_a_workbook = خطأ_مصنف.ليس_مصنفا;
+عام مرادف workbook_error.invalid_cell = خطأ_مصنف.خلية_غير_صالحة;
+عام مرادف workbook_error.invalid_sheet = خطأ_مصنف.ورقة_غير_صالحة;
+عام مرادف workbook_error.too_much_text = خطأ_مصنف.نصوص_كثيرة;
+عام مرادف workbook_error.no_sheets = خطأ_مصنف.بلا_أوراق;
+عام مرادف workbook_error.invalid_sheet_name = خطأ_مصنف.اسم_ورقة_غير_صالح;
+عام مرادف workbook_error.duplicate_sheet_name = خطأ_مصنف.اسم_ورقة_مكرر;
+عام مرادف workbook_error.outside_sheet = خطأ_مصنف.خارج_الورقة;
+عام مرادف workbook_error.text_too_long = خطأ_مصنف.نص_طويل;
+عام مرادف workbook_error.not_finite = خطأ_مصنف.غير_منته;
+عام مرادف workbook_error.overlapping_ranges = خطأ_مصنف.مجالات_متداخلة;
+عام مرادف workbook_error.unknown_style = خطأ_مصنف.نمط_مجهول;
+عام مرادف workbook_error.link_too_long = خطأ_مصنف.رابط_طويل;
+عام مرادف workbook_error.invalid_name = خطأ_مصنف.اسم_غير_صالح;

@@ -1,0 +1,312 @@
+// Workbooks that are written and read again, and workbooks that are refused.
+import open_packaging;
+import std.panicking;
+import std.string.from_bytes;
+import std.slice.join;
+import xlsx;
+
+let main_namespace: string = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"";
+let relationship_start: string = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+let sheet_type: string = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+let shared_type: string = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
+
+def bytes_of(text: &str): vector u8 { return bytes_from_text(copy_text(text)); }
+
+def written(book: &workbook): vector u8 {
+    match write_workbook(book) with
+    | ok(file) -> { return file; }
+    | err(_) -> { assert(false); return []; };
+}
+
+def write_error(book: &workbook): string {
+    return match write_workbook(book) with | ok(_) -> "" | err(error) -> error.message();
+}
+
+def read_error(file: &vector u8): string {
+    return match read_workbook(file) with | ok(_) -> "" | err(error) -> error.message();
+}
+
+def one_sheet(sheet: worksheet): workbook {
+    let book: mutable workbook = new_workbook();
+    book.add_sheet(sheet);
+    return book;
+}
+
+def same_number(value: &cell_value, number: f64): bool {
+    return match *value with | cell_value.number(found) -> found == number | _ -> false;
+}
+
+def same_text(value: &cell_value, text: &str): bool {
+    return match *value with | cell_value.text(found) -> found == *text | _ -> false;
+}
+
+// A workbook of one sheet whose elements are given, with its shared texts.
+def file_of(sheet_xml: &str, shared_xml: &str): vector u8 {
+    let sheet: string = join(&["<worksheet ", copy_text(&main_namespace), ">", copy_text(sheet_xml), "</worksheet>"], &"");
+    let shared: string = join(&["<sst ", copy_text(&main_namespace), ">", copy_text(shared_xml), "</sst>"], &"");
+    return packed(&sheet, &shared);
+}
+
+def packed(sheet: &str, shared: &str): vector u8 {
+    let package: mutable opc_package = new_opc_package();
+    package.relate(&office_document_relationship, &"xl/workbook.xml");
+    let main_xml: string = concat3(&"<workbook ", &main_namespace, &" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+    let main: mutable opc_part = new_opc_part(&"/xl/workbook.xml", &"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", bytes_of(&main_xml));
+    main.relate(&concat(&relationship_start, &"worksheet"), &"worksheets/sheet1.xml");
+    main.relate(&concat(&relationship_start, &"sharedStrings"), &"sharedStrings.xml");
+    for part in [main, new_opc_part(&"/xl/worksheets/sheet1.xml", &sheet_type, bytes_of(sheet)), new_opc_part(&"/xl/sharedStrings.xml", &shared_type, bytes_of(shared))] {
+        match package.add(part) with | ok(_) -> { } | err(_) -> { assert(false); };
+    }
+    match write_opc_package(&package) with
+    | ok(file) -> { return file; }
+    | err(_) -> { assert(false); return []; };
+}
+
+def first_sheet(file: &vector u8): worksheet {
+    match read_workbook(file) with
+    | ok(book) -> {
+        let sheets: &vector worksheet = book.sheets();
+        return clone(&(*sheets)[0]);
+    }
+    | err(_) -> { assert(false); return new_worksheet(&""); };
+}
+
+@@test
+def values_and_formulas_are_read_as_they_were_written(): unit {
+    let sheet: mutable worksheet = new_worksheet(&"المبيعات");
+    sheet.set_text(0, 0, &"الاسم");
+    sheet.set_text(1, 0, &" <a> & \"b\" ");
+    sheet.set_number(1, 2, -0.125);
+    sheet.set(0, 1, cell_value.boolean(true));
+    sheet.set(2, 0, cell_value.error("#DIV/0!"));
+    sheet.set_formula(3, 2, &"SUM(C1:C3)&\"<\"", cell_value.text("x"));
+    sheet.set_text(4, 0, &"الاسم");
+    let read: worksheet = first_sheet(&written(&one_sheet(sheet)));
+    assert(*read.name() == "المبيعات");
+    assert(same_text(&read.value(0, 0), &"الاسم"));
+    assert(same_text(&read.value(1, 0), &" <a> & \"b\" "));
+    assert(same_text(&read.value(4, 0), &"الاسم"));
+    assert(same_number(&read.value(1, 2), -0.125));
+    assert(read.value(0, 1).to_text() == "TRUE");
+    assert(read.value(2, 0).to_text() == "#DIV/0!");
+    assert(read.formula(3, 2) == "SUM(C1:C3)&\"<\"");
+    assert(same_text(&read.value(3, 2), &"x"));
+    assert(read.value(9, 9).is_empty());
+    match read.used_range() with
+    | some(range) -> { assert(range.name() == "A1:C5"); }
+    | none -> { assert(false); };
+}
+
+// Text is never turned into a formula.
+@@test
+def text_that_looks_like_a_formula_stays_text(): unit {
+    let sheet: mutable worksheet = new_worksheet(&"S");
+    for i in 0..4 { sheet.set_text(i, 0, &["=1+1", "+1", "-1", "@SUM(A1)"][i]); }
+    let read: worksheet = first_sheet(&written(&one_sheet(sheet)));
+    assert(same_text(&read.value(0, 0), &"=1+1"));
+    assert(same_text(&read.value(3, 0), &"@SUM(A1)"));
+    for i in 0..4 { assert(read.formula(i, 0) == ""); }
+}
+
+// Characters that XML cannot hold, and texts that look like their escapes.
+@@test
+def control_characters_and_escapes_are_kept(): unit {
+    let sheet: mutable worksheet = new_worksheet(&"S");
+    let texts: vector string = [from_bytes(&[0x61, 0x01, 0x62]), "_x0041_", "a\r\nb", from_bytes(&[0xEF, 0xBF, 0xBF])];
+    for i in 0..4 { sheet.set_text(i, 0, &texts[i]); }
+    let read: worksheet = first_sheet(&written(&one_sheet(sheet)));
+    for i in 0..4 { assert(same_text(&read.value(i, 0), &texts[i])); }
+}
+
+@@test
+def layout_and_direction_are_kept(): unit {
+    let sheet: mutable worksheet = new_worksheet(&"S");
+    sheet.set_right_to_left(true);
+    sheet.set_grid_lines(false);
+    sheet.freeze(1, 2);
+    sheet.merge(new_cell_range(0, 0, 0, 3));
+    sheet.set_columns(0, 9, 20.0);
+    sheet.set_columns(3, 4, 5.5, true);
+    sheet.set_row(2, 30.0);
+    sheet.set_filter(some(new_cell_range(1, 0, 8, 3)));
+    sheet.add_link(new_sheet_link(new_cell_range(1, 1, 1, 1), &"https://example.com/?a=1&b=2", &"", &"tip"));
+    sheet.add_link(new_sheet_link(new_cell_range(2, 1, 2, 1), &"", &"S!A1"));
+    let read: worksheet = first_sheet(&written(&one_sheet(sheet)));
+    assert(read.right_to_left());
+    assert(!read.grid_lines());
+    assert(read.frozen_rows() == 1 && read.frozen_columns() == 2);
+    let merged: &vector cell_range = read.merged();
+    assert((*merged)[0].name() == "A1:D1");
+    let columns: &vector sheet_column = read.columns();
+    assert(length(*columns) == 3);
+    assert((*columns)[0].first() == 0 && (*columns)[0].last() == 2);
+    assert((*columns)[1].hidden() && (*columns)[1].width() == 5.5);
+    assert((*columns)[2].first() == 5 && (*columns)[2].last() == 9);
+    let rows: &vector sheet_row = read.rows();
+    assert((*rows)[0].index() == 2 && (*rows)[0].height() == 30.0);
+    let links: &vector sheet_link = read.links();
+    assert(*(*links)[0].address() == "https://example.com/?a=1&b=2");
+    assert(*(*links)[0].tooltip() == "tip");
+    assert(*(*links)[1].location() == "S!A1");
+    match read.filter() with
+    | some(range) -> { assert(range.name() == "A2:D9"); }
+    | none -> { assert(false); };
+}
+
+@@test
+def styles_are_kept(): unit {
+    let book: mutable workbook = new_workbook();
+    let heading: mutable cell_style = new_cell_style();
+    heading.set_font(&"Amiri", 14.0);
+    heading.set_bold(true);
+    heading.set_underline(underline.double());
+    heading.set_color(cell_color.rgb(0xC00000));
+    heading.set_background(cell_color.theme(4, 0.5));
+    heading.set_border(border_side.top(), border_line.dash_dot(), cell_color.indexed(8));
+    heading.set_alignment(horizontal_alignment.center(), vertical_alignment.top());
+    heading.set_reading(reading_order.right_to_left());
+    heading.set_wrap(true);
+    let date: mutable cell_style = new_cell_style();
+    date.set_number_format(&"yyyy-mm-dd");
+    let heading_style: int = book.add_style(heading);
+    let date_style: int = book.add_style(date);
+    let sheet: mutable worksheet = new_worksheet(&"S");
+    sheet.set_style(0, 0, heading_style);
+    sheet.set_number(0, 1, 45000.0);
+    sheet.set_style(0, 1, date_style);
+    sheet.set_number(0, 2, 45000.0);
+    book.add_sheet(sheet);
+    match read_workbook(&written(&book)) with
+    | err(_) -> { assert(false); }
+    | ok(read) -> {
+        let sheets: &vector worksheet = read.sheets();
+        let rows: &vector sheet_row = (*sheets)[0].rows();
+        let cells: &vector sheet_cell = (*rows)[0].cells();
+        let styles: &vector cell_style = read.styles();
+        let style: &cell_style = &(*styles)[(*cells)[0].style()];
+        assert(*style.font_name() == "Amiri" && style.font_size() == 14.0);
+        assert(style.bold() && !style.italic() && style.wrap());
+        assert(style.underline_kind() == underline.double());
+        assert(style.border(border_side.top()) == border_line.dash_dot());
+        assert(style.border(border_side.left()) == border_line.without_border());
+        assert(style.horizontal() == horizontal_alignment.center());
+        assert(style.vertical() == vertical_alignment.top());
+        assert(style.reading() == reading_order.right_to_left());
+        match style.color() with
+        | cell_color.rgb(value) -> { assert(value == 0xC00000); }
+        | _ -> { assert(false); };
+        match style.background() with
+        | cell_color.theme(place, tint) -> { assert(place == 4 && tint == 0.5); }
+        | _ -> { assert(false); };
+        assert(read.holds_date(&(*cells)[1]));
+        assert(!read.holds_date(&(*cells)[2]));
+    };
+}
+
+@@test
+def names_properties_and_hidden_sheets_are_kept(): unit {
+    let book: mutable workbook = new_workbook();
+    let hidden: mutable worksheet = new_worksheet(&"H");
+    hidden.set_visibility(sheet_visibility.very_hidden());
+    book.add_sheet(hidden);
+    book.add_sheet(new_worksheet(&"V"));
+    book.add_name(new_defined_name(&"الإجمالي", &"V!$A$1"));
+    book.add_name(new_defined_name(&"local", &"V!$B$1", 1));
+    book.set_date_1904(true);
+    let properties: mutable opc_core_properties = new_opc_core_properties();
+    assert(properties.set(opc_property.title(), &"T"));
+    book.set_properties(properties);
+    match read_workbook(&written(&book)) with
+    | err(_) -> { assert(false); }
+    | ok(read) -> {
+        let sheets: &vector worksheet = read.sheets();
+        assert((*sheets)[0].visibility() == sheet_visibility.very_hidden());
+        assert(read.active() == 1);
+        let names: &vector defined_name = read.names();
+        assert(*(*names)[0].name() == "الإجمالي" && (*names)[0].sheet() == -1);
+        assert(*(*names)[1].formula() == "V!$B$1" && (*names)[1].sheet() == 1);
+        assert(read.date_1904());
+        assert(*read.properties().value(opc_property.title()) == "T");
+    };
+}
+
+@@test
+def what_the_format_cannot_hold_is_refused(): unit {
+    assert(write_error(&new_workbook()) == "a workbook needs a sheet that is visible");
+    for name in ["", "a/b", "a[b", "'a", "a'", "12345678901234567890123456789012"] {
+        assert(write_error(&one_sheet(new_worksheet(&name))) == concat(&"invalid sheet name: ", &name));
+    }
+    let twice: mutable workbook = one_sheet(new_worksheet(&"Data"));
+    twice.add_sheet(new_worksheet(&"DATA"));
+    assert(write_error(&twice) == "two sheets have the same name: DATA");
+    let outside: mutable worksheet = new_worksheet(&"S");
+    outside.set_number(1048576, 0, 1.0);
+    assert(write_error(&one_sheet(outside)) == "outside the sheet: S!1048577");
+    let long_text: mutable vector u8 = [];
+    for _ in 0..32768 { append(long_text, 0x61); }
+    let long_sheet: mutable worksheet = new_worksheet(&"S");
+    long_sheet.set_text(0, 0, &from_bytes(&long_text));
+    assert(write_error(&one_sheet(long_sheet)) == "the text is too long for a cell: S!A1");
+    let endless: mutable worksheet = new_worksheet(&"S");
+    let zero: f64 = 0.0;
+    endless.set_number(0, 0, 1.0 / zero);
+    assert(write_error(&one_sheet(endless)) == "the number is not finite: S!A1");
+    let overlapping: mutable worksheet = new_worksheet(&"S");
+    overlapping.merge(new_cell_range(0, 0, 1, 1));
+    overlapping.merge(new_cell_range(1, 1, 2, 2));
+    assert(write_error(&one_sheet(overlapping)) == "merged ranges need two cells and may not overlap: S!A1:B2");
+    let unstyled: mutable worksheet = new_worksheet(&"S");
+    unstyled.set_style(0, 0, 7);
+    assert(write_error(&one_sheet(unstyled)) == "the workbook has no such style: S!A1");
+    for name in ["A1", "R1C1", "a b", "1a", "", "TRUE"] {
+        let named: mutable workbook = one_sheet(new_worksheet(&"S"));
+        named.add_name(new_defined_name(&name, &"1"));
+        assert(write_error(&named) == concat(&"invalid defined name: ", &name));
+    }
+}
+
+@@test
+def cells_of_other_programs_are_read(): unit {
+    let cells: string = "<c><v>1</v></c><c t=\"s\"><v> 0 </v></c><c t=\"inlineStr\"><is><t> a </t><rPh sb=\"0\" eb=\"1\"><t>x</t></rPh></is></c><c t=\"b\"><v>1</v></c><c t=\"d\"><v>2023-03-15</v></c><c s=\"99\"><v>1</v></c><c t=\"n\"/>";
+    let shared: string = "<si><r><rPr><b/></rPr><t xml:space=\"preserve\">bold </t></r><r><t>plain</t></r><rPh sb=\"0\" eb=\"1\"><t>no</t></rPh></si>";
+    let read: worksheet = first_sheet(&file_of(&concat3(&"<sheetData><row>", &cells, &"</row></sheetData>"), &shared));
+    assert(same_number(&read.value(0, 0), 1.0));
+    assert(same_text(&read.value(0, 1), &"bold plain"));
+    assert(same_text(&read.value(0, 2), &"a"));
+    assert(read.value(0, 3).to_text() == "TRUE");
+    assert(same_number(&read.value(0, 4), 45000.0));
+    assert(read.style(0, 5) == 0);
+    assert(read.value(0, 6).is_empty());
+}
+
+@@test
+def shared_formulas_are_read_for_each_cell(): unit {
+    let rows: string = "<row r=\"1\"><c r=\"B1\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*$C$1</f><v>1</v></c></row><row r=\"2\"><c r=\"B2\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>";
+    let read: worksheet = first_sheet(&file_of(&concat3(&"<sheetData>", &rows, &"</sheetData>"), &""));
+    assert(read.formula(0, 1) == "A1*$C$1");
+    assert(read.formula(1, 1) == "A2*$C$1");
+}
+
+@@test
+def damaged_workbooks_are_refused(): unit {
+    let damaged: vector string = ["<c r=\"A1\" t=\"s\"><v>5</v></c>", "<c r=\"XFE1\"><v>1</v></c>", "<c r=\"A1\" t=\"b\"><v>2</v></c>", "<c r=\"A1\" t=\"n\"><v>x</v></c>", "<c r=\"A1\" t=\"q\"><v>1</v></c>"];
+    for cell in &damaged {
+        let message: string = read_error(&file_of(&concat3(&"<sheetData><row r=\"1\">", cell, &"</row></sheetData>"), &""));
+        assert(message == "the cell is damaged: S!A1" || message == "the cell is damaged: S!XFE1");
+    }
+    assert(read_error(&file_of(&"<sheetData><row r=\"1048577\"/></sheetData>", &"")) == "the sheet is damaged: S");
+    assert(read_error(&file_of(&"<cols><col min=\"2\" max=\"1\"/></cols>", &"")) == "the sheet is damaged: S");
+    assert(read_error(&file_of(&"<sheetData>", &"")) == "the sheet is damaged: S");
+    assert(read_error(&bytes_of(&"no archive")) != "");
+}
+
+// Entities are not expanded: a part that declares any is refused.
+@@test
+def document_type_declarations_are_refused(): unit {
+    let declaration: string = "<!DOCTYPE x [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;&a;\">]>";
+    let sheet: string = concat3(&"<worksheet ", &main_namespace, &"/>");
+    let shared: string = concat3(&"<sst ", &main_namespace, &"/>");
+    assert(read_error(&packed(&sheet, &shared)) == "");
+    assert(read_error(&packed(&concat(&declaration, &sheet), &shared)) == "the sheet is damaged: S");
+    assert(read_error(&packed(&sheet, &concat(&declaration, &shared))) == "a document type declaration in the part: /xl/sharedStrings.xml");
+}

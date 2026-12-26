@@ -1,0 +1,78 @@
+// Cell names, formulas that move, and dates.
+import std.panicking;
+import xlsx;
+
+@@test
+def cells_have_names(): unit {
+    assert(cell_name(0, 0) == "A1");
+    assert(cell_name(8, 25) == "Z9");
+    assert(cell_name(8, 26) == "AA9");
+    assert(cell_name(1048575, 16383) == "XFD1048576");
+    match parse_cell_name(&"$xfd$1048576") with
+    | some((row, column)) -> { assert(row == 1048575 && column == 16383); }
+    | none -> { assert(false); };
+    for name in ["", "A", "1", "A0", "A01", "XFE1", "A1048577", "A1B", "A$", "1A", "أ1"] {
+        match parse_cell_name(&name) with | some(_) -> { assert(false); } | none -> { };
+    }
+    match parse_cell_range(&"C3:A1") with
+    | some(range) -> { assert(range.name() == "A1:C3"); }
+    | none -> { assert(false); };
+}
+
+@@test
+def references_move_and_names_stay(): unit {
+    assert(shift_formula(&"A1", 1, 0) == "A2");
+    assert(shift_formula(&"CONCATENATE(A1, \"a\")", 1, 0) == "CONCATENATE(A2, \"a\")");
+    assert(shift_formula(&"한글 A1 テスト", 0, 1) == "한글 B1 テスト");
+    assert(shift_formula(&"ABS(AND(Q1934;AA1_SOMETHING))", 0, 1) == "ABS(AND(R1934;AA1_SOMETHING))");
+    assert(shift_formula(&"Z1+1", 0, 1) == "AA1+1");
+    assert(shift_formula(&"Z9+3", 1, 0) == "Z10+3");
+    assert(shift_formula(&"Z1+A3B", 0, 1) == "AA1+A3B");
+    for name in ["NO1_VARIABLE", "NO1.VARIABLE", "\\NO1", "XFE123"] { assert(shift_formula(&name, 1, 1) == name); }
+    assert(shift_formula(&"$A1+A$1+$A$1", 2, 2) == "$A3+C$1+$A$1");
+    assert(shift_formula(&"SUM(A:B,$C:C,1:2)", 1, 1) == "SUM(B:C,$C:D,2:3)");
+    assert(shift_formula(&"\"A1\"&LOG10(A1)", 1, 0) == "\"A1\"&LOG10(A2)");
+    assert(shift_formula(&"سA1+\"أA1\"&'م A1'!A1+T[A1]", 1, 0) == "سA1+\"أA1\"&'م A1'!A2+T[A1]");
+    // A reference that would leave the sheet stays.
+    assert(shift_formula(&"A1", -1, 0) == "A1");
+}
+
+def serial(seconds: int, date_1904: bool): f64 {
+    return match serial_from_unix_seconds(seconds, date_1904) with | some(number) -> number | none -> -1.0;
+}
+
+def seconds(number: f64, date_1904: bool): int {
+    return match unix_seconds_from_serial(number, date_1904) with | some(found) -> found | none -> -1;
+}
+
+@@test
+def dates_count_days(): unit {
+    assert(serial(0, false) == 25569.0);
+    assert(serial(43200, false) == 25569.5);
+    // 1900-01-01, 1900-02-28 and 1900-03-01: between them lies a day that never was.
+    assert(serial(-2208988800, false) == 1.0);
+    assert(serial(-2203977600, false) == 59.0);
+    assert(serial(-2203891200, false) == 61.0);
+    assert(serial(-2082844800, true) == 0.0);
+    assert(serial(-2208988800, true) == -1.0);
+    assert(serial(253402300800, false) == -1.0);
+    let days: vector f64 = [1.0, 59.0, 61.0, 25569.25, 45000.75, 2958465.0];
+    for number in days { assert(serial(seconds(number, false), false) == number); }
+    assert(seconds(0.0, true) == -2082844800);
+    assert(seconds(-1.0, false) == -1);
+}
+
+@@test
+def formats_of_dates_are_recognized(): unit {
+    let dates: vector string = [
+        "ha/p\\\\m", "DD/MM/YY", "H:MM:SS;@", "m\"M\"d\"D\";@", "*-yyyy-mm-dd", "\"*\"yyyy\\-mm\\-dd", "\"C:\\\"yyyy\\-mm\\-dd",
+        "aaa", "\\(aaa\\)", "bbbb", "\"Year \"bbbb", "e", "ggg", "e\\+", "[$-404]e", "[$-411]ggge", "[h]", "[ss]", "[s].000",
+        "[h]:mm;[=0]\\-", "[>=100][Magenta][s].00", "[Blue]\\+[h]:mm;[Red]\\-[h]:mm;[Green][h]:mm"
+    ];
+    for format in &dates { assert(is_date_format(format)); }
+    let numbers: vector string = [
+        "\\Y000000", "0_ ;[Red]\\-0\\ ", "#,##0.0####\" YMD\"", "[>=100][Magenta].00", "[>=100][Magenta]General",
+        "\"$\"#,##0_);[Red](\"$\"#,##0)", "\"Y: \"0.00\"m\";\"Y: \"-0.00\"m\";\"Y: <num>m\";@", "0\"x\"*d", "0.00E+00", "General", "@"
+    ];
+    for format in &numbers { assert(!is_date_format(format)); }
+}

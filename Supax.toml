@@ -1,0 +1,18 @@
+[package]
+name = "xlsx"
+version = "0.1.2"
+description = "Excel workbooks (.xlsx): reading and writing cells, formulas, styles and sheets, with right-to-left sheets."
+license = "MIT"
+repository = "https://github.com/supax0/xlsx"
+
+[package.names]
+ar = "مصنفات_إكسل"
+
+[dependencies]
+datetime = "0.1.2"
+fnv = "0.1.2"
+open_packaging = "0.1.2"
+xml = "0.1.2"
+
+[lib]
+path = "src/xlsx.sn"
