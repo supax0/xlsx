@@ -10,7 +10,6 @@ ar = "مصنفات_إكسل"
 
 [dependencies]
 datetime = "0.1.2"
-fnv = "0.1.2"
 open_packaging = "0.1.2"
 xml = "0.1.2"
 
