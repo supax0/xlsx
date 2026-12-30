@@ -32,7 +32,12 @@
 // Shared formulas are read as the formula of each cell. `array_range` is the range of an array
 // formula, on its first cell.
 @@اشتق(استنساخ)
-عام بنية خلية_ورقة { عمود: عدد، قيمة: قيمة_خلية، صيغة: نص، مجال_مصفوفة: نص، نمط: عدد }
+عام بنية خلية_ورقة {
+    عمود: عدد، قيمة: قيمة_خلية، صيغة: نص، مجال_مصفوفة: نص، نمط: عدد،
+    // Kept as it was read: attributes of the formula, the numbers of the metadata of the cell, and
+    // its text with fonts, counted from 1. All but the first belong to the file.
+    سمات_الصيغة: ط8، وصف_الخلية: ط32، وصف_القيمة: ط32، النص_المنسق: ط32
+}
 
 نفذ خلية_ورقة {
     عام عرف العمود مرادف column(هذا: &الذات): عدد { أرجع هذا.عمود; }

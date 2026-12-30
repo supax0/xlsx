@@ -1,0 +1,160 @@
+// ما لا تمثله الحزمة يكتب كما قرئ.
+استورد تغليف_مفتوح;
+استورد المكتبة.إطلاق_الانهيار;
+استورد المكتبة.شرائح.وصل;
+استورد المكتبة.شرائح_نصية;
+استورد المكتبة.نصوص.من_بايتات;
+استورد مصنفات_إكسل;
+
+ليكن المكتب: نص = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+ليكن الفضاءات: نص = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+ليكن نوع_الورقة: نص = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+عرف الجزء(الاسم: &نصي، الصنف: &نصي، المحتوى: &نصي): جزء_حزمة { أرجع أنشئ_جزء_حزمة(الاسم، الصنف، بايتات_من_نص(انسخ_نص(المحتوى))); }
+
+// نص الجزء، أو نص فارغ إن لم يكن في الحزمة جزء بهذا الاسم.
+عرف نص_الجزء(الحزمة: &حزمة_مفتوحة، الاسم: &نصي): نص {
+    أرجع طابق الحزمة.الموضع(الاسم) مع | موجود(المكان) -> من_بايتات(الحزمة.الجزء(المكان).البيانات()) | لا_شيء() -> "";
+}
+
+// نص بين مسافتين غير منفصلتين، ولا تعدهما إكس إم إل فراغا.
+عرف نص_بحافة(): نص { أرجع من_بايتات(&[0xC2، 0xA0، 0x65، 0xC2، 0xA0]); }
+
+عرف فيه(الحزمة: &حزمة_مفتوحة، الاسم: &نصي، المحتوى: &نصي): منطقي { أرجع يحتوي_نصا(&نص_الجزء(الحزمة، الاسم)، المحتوى); }
+
+// مصنف فيه ورقة مخطط بين ورقتين، وصورة، وقواعد، وخطوط داخل نص، وجدول بيانات.
+عرف الملف(): متجه ط8 {
+    ليكن الحزمة: متغير حزمة_مفتوحة = أنشئ_حزمة_مفتوحة();
+    الحزمة.اربط_بعلاقة(&علاقة_مستند_المكتب، &"xl/workbook.xml");
+    الحزمة.اربط_بعلاقة(&صل_نصين(&المكتب، &"custom-properties")، &"docProps/custom.xml");
+    ليكن الرئيسي: متغير جزء_حزمة = الجزء(&"/xl/workbook.xml"، &"application/vnd.ms-excel.sheet.macroEnabled.main+xml"، &صل_النصوص(&[
+        "<workbook "، انسخ_نص(&الفضاءات)، "><fileVersion appName=\"xl\"/><workbookPr codeName=\"Book\"/><workbookProtection lockStructure=\"1\"/>"،
+        "<bookViews><workbookView tabRatio=\"700\" activeTab=\"2\"/></bookViews>"،
+        "<sheets><sheet name=\"First\" sheetId=\"4\" r:id=\"rId8\"/><sheet name=\"Chart\" sheetId=\"7\" r:id=\"rId9\"/><sheet name=\"Last\" sheetId=\"5\" r:id=\"rId7\"/></sheets>"،
+        "<definedNames><definedName name=\"Local\" localSheetId=\"2\" comment=\"note\">Last!$A$1</definedName></definedNames><calcPr iterate=\"1\"/>"،
+        "<extLst><ext uri=\"x\"/></extLst></workbook>"
+    ]، &""));
+    // `rId7` الورقة الأخيرة، و`rId8` الأولى، و`rId9` ورقة المخطط، و`rId10` وحدات الماكرو.
+    لكل الهدف في ["styles"، "sharedStrings"] { الرئيسي.اربط_بعلاقة(&صل_نصين(&المكتب، &الهدف)، &صل_نصين(&الهدف، &".xml")); }
+    لكل _ في 0..4 { الرئيسي.اربط_بعلاقة(&صل_نصين(&المكتب، &"attachedToolbars")، &"https://example.com"، صواب); }
+    الرئيسي.اربط_بعلاقة(&صل_نصين(&المكتب، &"worksheet")، &"worksheets/sheet2.xml");
+    الرئيسي.اربط_بعلاقة(&صل_نصين(&المكتب، &"worksheet")، &"worksheets/sheet1.xml");
+    الرئيسي.اربط_بعلاقة(&صل_نصين(&المكتب، &"chartsheet")، &"chartsheets/sheet1.xml");
+    الرئيسي.اربط_بعلاقة(&"http://schemas.microsoft.com/office/2006/relationships/vbaProject"، &"vbaProject.bin");
+    ليكن الأولى: متغير جزء_حزمة = الجزء(&"/xl/worksheets/sheet1.xml"، &نوع_الورقة، &صل_النصوص(&[
+        "<x:worksheet xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:o=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"،
+        "<x:sheetViews><x:sheetView zoomScale=\"80\" workbookViewId=\"0\"><x:selection activeCell=\"B2\"/></x:sheetView></x:sheetViews>"،
+        "<x:cols><x:col min=\"1\" max=\"1\" width=\"9\" outlineLevel=\"1\"/></x:cols>"،
+        "<x:sheetData><x:row r=\"1\" ht=\"20\" outlineLevel=\"2\"><x:c r=\"A1\" t=\"s\"><x:v>0</x:v></x:c><x:c r=\"B1\" t=\"s\"><x:v>1</x:v></x:c>"،
+        "<x:c r=\"C1\" cm=\"1\"><x:f t=\"array\" ref=\"C1:C2\" ca=\"1\">SORT(A1:A2)</x:f><x:v>1</x:v></x:c>"،
+        "<x:c r=\"D1\"><x:f t=\"dataTable\" ref=\"D1:D2\" r1=\"A1\"/><x:v>5</x:v></x:c></x:row></x:sheetData>"،
+        "<x:autoFilter ref=\"A1:B2\"><x:filterColumn colId=\"0\"><x:filters><x:filter val=\"a\"/></x:filters></x:filterColumn></x:autoFilter>"،
+        "<x:conditionalFormatting sqref=\"A1\"><x:cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><x:formula>A1&gt;1</x:formula></x:cfRule></x:conditionalFormatting>"،
+        "<x:hyperlinks><x:hyperlink ref=\"A1\" o:id=\"rId1\"/></x:hyperlinks>"،
+        "<x:pageSetup paperSize=\"8\" o:id=\"rId3\"/><x:drawing o:id=\"rId2\"/></x:worksheet>"
+    ]، &""));
+    الأولى.اربط_بعلاقة(&صل_نصين(&المكتب، &"hyperlink")، &"https://example.org"، صواب);
+    الأولى.اربط_بعلاقة(&صل_نصين(&المكتب، &"drawing")، &"../drawings/drawing1.xml");
+    الأولى.اربط_بعلاقة(&صل_نصين(&المكتب، &"printerSettings")، &"../printerSettings/printerSettings1.bin");
+    ليكن الرسم: متغير جزء_حزمة = الجزء(&"/xl/drawings/drawing1.xml"، &"application/vnd.openxmlformats-officedocument.drawing+xml"، &"<d/>");
+    الرسم.اربط_بعلاقة(&صل_نصين(&المكتب، &"image")، &"../media/image1.png");
+    ليكن الأجزاء: متجه جزء_حزمة = [
+        الرئيسي، الأولى، الرسم،
+        الجزء(&"/xl/worksheets/sheet2.xml"، &نوع_الورقة، &صل_ثلاثة_نصوص(&"<worksheet "، &الفضاءات، &"><sheetData/></worksheet>"))،
+        الجزء(&"/xl/chartsheets/sheet1.xml"، &"application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"، &"<chartsheet/>")،
+        الجزء(&"/xl/media/image1.png"، &"image/png"، &"picture")، الجزء(&"/xl/printerSettings/printerSettings1.bin"، &"application/octet-stream"، &"printer")،
+        الجزء(&"/xl/vbaProject.bin"، &"application/vnd.ms-office.vbaProject"، &"macros")، الجزء(&"/docProps/custom.xml"، &"application/xml"، &"<custom/>")،
+        الجزء(&"/xl/styles.xml"، &"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"، &صل_النصوص(&[
+            "<styleSheet "، انسخ_نص(&الفضاءات)، "><numFmts count=\"1\"><numFmt numFmtId=\"170\" formatCode=\"0.0\"/></numFmts><fonts count=\"1\"><font><b/></font></fonts>"،
+            "<fills count=\"2\"><fill/><fill/></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs>"،
+            "<cellXfs count=\"1\"><xf numFmtId=\"170\"><protection locked=\"0\"/></xf></cellXfs><dxfs count=\"1\"><dxf><font><i/></font></dxf></dxfs></styleSheet>"
+        ]، &""))،
+        الجزء(&"/xl/sharedStrings.xml"، &"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"، &صل_النصوص(&[
+            "<sst "، انسخ_نص(&الفضاءات)، "><si><r><rPr><b/></rPr><t>bold</t></r><r><t> plain</t></r></si><si><t>"، نص_بحافة()، "</t></si></sst>"
+        ]، &""))
+    ];
+    لكل المضاف في الأجزاء { طابق الحزمة.أضف(المضاف) مع | نجح(_) -> { } | فشل(_) -> { تأكد(خطأ); }; }
+    أرجع طابق اكتب_حزمة_مفتوحة(&الحزمة) مع | نجح(الخرج) -> الخرج | فشل(_) -> [];
+}
+
+عرف المصنف_المقروء(): مصنف {
+    طابق اقرأ_مصنفا(&الملف()) مع
+    | نجح(الموجود) -> { أرجع الموجود; }
+    | فشل(_) -> { تأكد(خطأ); أرجع أنشئ_مصنفا(); };
+}
+
+عرف المكتوب(المصنف_المقروء: &مصنف): حزمة_مفتوحة {
+    ليكن الخرج: متجه ط8 = طابق اكتب_مصنفا(المصنف_المقروء) مع | نجح(الموجود) -> الموجود | فشل(_) -> [];
+    طابق اقرأ_حزمة_مفتوحة(&الخرج) مع
+    | نجح(الحزمة) -> { أرجع الحزمة; }
+    | فشل(_) -> { تأكد(خطأ); أرجع أنشئ_حزمة_مفتوحة(); };
+}
+
+@@اختبار
+عرف المجهول_يحفظ(): فراغ {
+    ليكن الحزمة: حزمة_مفتوحة = المكتوب(&المصنف_المقروء());
+    لكل (الاسم، المحتوى) في [
+        ("/xl/media/image1.png"، "picture")، ("/xl/vbaProject.bin"، "macros")، ("/docProps/custom.xml"، "<custom/>")، ("/xl/printerSettings/printerSettings1.bin"، "printer")،
+        ("/xl/chartsheets/sheet1.xml"، "<chartsheet/>")
+    ] { تأكد(نص_الجزء(&الحزمة، &الاسم) == المحتوى); }
+    ليكن الورقة: نص = نص_الجزء(&الحزمة، &"/xl/worksheets/sheet1.xml");
+    لكل المحتوى في [
+        "zoomScale=\"80\""، "<selection activeCell=\"B2\"/>"، "outlineLevel=\"1\""، "ht=\"20\" outlineLevel=\"2\""، "cm=\"1\""، "ref=\"C1:C2\" ca=\"1\""،
+        "<f t=\"dataTable\" ref=\"D1:D2\" r1=\"A1\"/><v>5</v>"، "<filter val=\"a\"/>"، "dxfId=\"0\""، "<formula>A1&gt;1</formula>"، "paperSize=\"8\""، "<drawing o:id=\"rId1\"/>"
+    ] { تأكد(يحتوي_نصا(&الورقة، &المحتوى)); }
+    لكل المحتوى في ["appName=\"xl\""، "codeName=\"Book\""، "lockStructure=\"1\""، "tabRatio=\"700\""، "activeTab=\"2\""، "iterate=\"1\""، "uri=\"x\""، "comment=\"note\""، "localSheetId=\"2\""] {
+        تأكد(فيه(&الحزمة، &"/xl/workbook.xml"، &المحتوى));
+    }
+    تأكد(فيه(&الحزمة، &"/xl/sharedStrings.xml"، &"<si><r><rPr><b/></rPr><t>bold</t></r><r><t> plain</t></r></si>"));
+    تأكد(فيه(&الحزمة، &"/xl/sharedStrings.xml"، &نص_بحافة()));
+    تأكد(فيه(&الحزمة، &"/xl/styles.xml"، &"<protection locked=\"0\"/>") && فيه(&الحزمة، &"/xl/styles.xml"، &"<dxf><font><i/></font></dxf>"));
+}
+
+@@اختبار
+عرف الأنماط_الجديدة_بعد_أنماط_الملف(): فراغ {
+    ليكن المغير: متغير مصنف = المصنف_المقروء();
+    ليكن الشكل: متغير نمط_خلية = أنشئ_نمط_خلية();
+    الشكل.اضبط_المائل(صواب);
+    الشكل.اضبط_صيغة_الأرقام(&"0.000");
+    تأكد(المغير.أضف_نمطا(الشكل) == 1);
+    ليكن الحزمة: حزمة_مفتوحة = المكتوب(&المغير);
+    لكل المحتوى في ["<fonts count=\"2\"><font><b/></font><font><i/>"، "<numFmt numFmtId=\"170\" formatCode=\"0.0\"/><numFmt numFmtId=\"171\" formatCode=\"0.000\"/>"، "<cellXfs count=\"2\">"، "numFmtId=\"171\" fontId=\"1\""] {
+        تأكد(فيه(&الحزمة، &"/xl/styles.xml"، &المحتوى));
+    }
+}
+
+@@اختبار
+عرف الخلية_المغيرة_تترك_صورتها_القديمة(): فراغ {
+    ليكن المغير: متغير مصنف = المصنف_المقروء();
+    ليكن الورقة: متغير ورقة_عمل = استنسخ(&(*المغير.الأوراق())[0]);
+    الورقة.اضبط_نصا(0، 0، &"new");
+    الورقة.اضبط_رقما(0، 2، 3.0);
+    الورقة.اضبط_رقما(0، 3، 4.0);
+    الورقة.اضبط_التصفية(لا_شيء());
+    المغير.استبدل_ورقة(0، الورقة);
+    ليكن الخرج: حزمة_مفتوحة = المكتوب(&المغير);
+    لكل المحتوى في ["cm=\"1\""، "dataTable"، "<filter "] { تأكد(!فيه(&الخرج، &"/xl/worksheets/sheet1.xml"، &المحتوى)); }
+    تأكد(!فيه(&الخرج، &"/xl/sharedStrings.xml"، &"<rPr>") && فيه(&الخرج، &"/xl/worksheets/sheet1.xml"، &"dxfId=\"0\""));
+}
+
+// الصورة لورقة واحدة، فلا تنتقل مع النسخة. وما لا يذكر جزءا ينتقل معها.
+@@اختبار
+عرف نسخة_الورقة_بلا_أجزائها(): فراغ {
+    ليكن المغير: متغير مصنف = المصنف_المقروء();
+    ليكن النسخة: متغير ورقة_عمل = استنسخ(&(*المغير.الأوراق())[0]);
+    النسخة.اضبط_الاسم(&"Copy");
+    المغير.أضف_ورقة(النسخة);
+    ليكن الحزمة: حزمة_مفتوحة = المكتوب(&المغير);
+    تأكد(!فيه(&الحزمة، &"/xl/worksheets/sheet3.xml"، &"drawing") && فيه(&الحزمة، &"/xl/worksheets/sheet3.xml"، &"<pageSetup paperSize=\"8\"/>"));
+    تأكد(فيه(&الحزمة، &"/xl/worksheets/sheet1.xml"، &"<drawing ") && فيه(&الحزمة، &"/xl/workbook.xml"، &"name=\"Copy\" sheetId=\"8\""));
+}
+
+// ما تذكره الورقة من أنماط وأجزاء هو ما في مصنفها.
+@@اختبار
+عرف ورقة_من_مصنف_آخر_بنموذجها_فقط(): فراغ {
+    ليكن الآخر: متغير مصنف = أنشئ_مصنفا();
+    الآخر.أضف_ورقة(استنسخ(&(*المصنف_المقروء().الأوراق())[0]));
+    ليكن الحزمة: حزمة_مفتوحة = المكتوب(&الآخر);
+    لكل المحتوى في ["dxfId"، "drawing"، "cm="] { تأكد(!فيه(&الحزمة، &"/xl/worksheets/sheet1.xml"، &المحتوى)); }
+    تأكد(فيه(&الحزمة، &"/xl/worksheets/sheet1.xml"، &"SORT(A1:A2)"));
+}

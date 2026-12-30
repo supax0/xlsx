@@ -1,0 +1,160 @@
+// What the package does not model is written again as it was read.
+import open_packaging;
+import std.panicking;
+import std.slice.join;
+import std.str;
+import std.string.from_bytes;
+import xlsx;
+
+let office: string = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+let namespaces: string = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+let sheet_type: string = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+def part(name: &str, kind: &str, content: &str): opc_part { return new_opc_part(name, kind, bytes_from_text(copy_text(content))); }
+
+// The text of the part, or empty when the package has none of this name.
+def text_of(package: &opc_package, name: &str): string {
+    return match package.position(name) with | some(place) -> from_bytes(package.part(place).data()) | none() -> "";
+}
+
+// A text between two no-break spaces, which XML does not count as white space.
+def edge_text(): string { return from_bytes(&[0xC2, 0xA0, 0x65, 0xC2, 0xA0]); }
+
+def holds(package: &opc_package, name: &str, content: &str): bool { return contains(&text_of(package, name), content); }
+
+// A workbook with a chart sheet between two sheets, a picture, rules, fonts inside a text and a data table.
+def file(): vector u8 {
+    let package: mutable opc_package = new_opc_package();
+    package.relate(&office_document_relationship, &"xl/workbook.xml");
+    package.relate(&concat(&office, &"custom-properties"), &"docProps/custom.xml");
+    let main: mutable opc_part = part(&"/xl/workbook.xml", &"application/vnd.ms-excel.sheet.macroEnabled.main+xml", &join(&[
+        "<workbook ", copy_text(&namespaces), "><fileVersion appName=\"xl\"/><workbookPr codeName=\"Book\"/><workbookProtection lockStructure=\"1\"/>",
+        "<bookViews><workbookView tabRatio=\"700\" activeTab=\"2\"/></bookViews>",
+        "<sheets><sheet name=\"First\" sheetId=\"4\" r:id=\"rId8\"/><sheet name=\"Chart\" sheetId=\"7\" r:id=\"rId9\"/><sheet name=\"Last\" sheetId=\"5\" r:id=\"rId7\"/></sheets>",
+        "<definedNames><definedName name=\"Local\" localSheetId=\"2\" comment=\"note\">Last!$A$1</definedName></definedNames><calcPr iterate=\"1\"/>",
+        "<extLst><ext uri=\"x\"/></extLst></workbook>"
+    ], &""));
+    // `rId1` to `rId7`: the last sheet; `rId8`: the first; `rId9`: the chart sheet; `rId10`: the macros.
+    for target in ["styles", "sharedStrings"] { main.relate(&concat(&office, &target), &concat(&target, &".xml")); }
+    for _ in 0..4 { main.relate(&concat(&office, &"attachedToolbars"), &"https://example.com", true); }
+    main.relate(&concat(&office, &"worksheet"), &"worksheets/sheet2.xml");
+    main.relate(&concat(&office, &"worksheet"), &"worksheets/sheet1.xml");
+    main.relate(&concat(&office, &"chartsheet"), &"chartsheets/sheet1.xml");
+    main.relate(&"http://schemas.microsoft.com/office/2006/relationships/vbaProject", &"vbaProject.bin");
+    let first: mutable opc_part = part(&"/xl/worksheets/sheet1.xml", &sheet_type, &join(&[
+        "<x:worksheet xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:o=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">",
+        "<x:sheetViews><x:sheetView zoomScale=\"80\" workbookViewId=\"0\"><x:selection activeCell=\"B2\"/></x:sheetView></x:sheetViews>",
+        "<x:cols><x:col min=\"1\" max=\"1\" width=\"9\" outlineLevel=\"1\"/></x:cols>",
+        "<x:sheetData><x:row r=\"1\" ht=\"20\" outlineLevel=\"2\"><x:c r=\"A1\" t=\"s\"><x:v>0</x:v></x:c><x:c r=\"B1\" t=\"s\"><x:v>1</x:v></x:c>",
+        "<x:c r=\"C1\" cm=\"1\"><x:f t=\"array\" ref=\"C1:C2\" ca=\"1\">SORT(A1:A2)</x:f><x:v>1</x:v></x:c>",
+        "<x:c r=\"D1\"><x:f t=\"dataTable\" ref=\"D1:D2\" r1=\"A1\"/><x:v>5</x:v></x:c></x:row></x:sheetData>",
+        "<x:autoFilter ref=\"A1:B2\"><x:filterColumn colId=\"0\"><x:filters><x:filter val=\"a\"/></x:filters></x:filterColumn></x:autoFilter>",
+        "<x:conditionalFormatting sqref=\"A1\"><x:cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><x:formula>A1&gt;1</x:formula></x:cfRule></x:conditionalFormatting>",
+        "<x:hyperlinks><x:hyperlink ref=\"A1\" o:id=\"rId1\"/></x:hyperlinks>",
+        "<x:pageSetup paperSize=\"8\" o:id=\"rId3\"/><x:drawing o:id=\"rId2\"/></x:worksheet>"
+    ], &""));
+    first.relate(&concat(&office, &"hyperlink"), &"https://example.org", true);
+    first.relate(&concat(&office, &"drawing"), &"../drawings/drawing1.xml");
+    first.relate(&concat(&office, &"printerSettings"), &"../printerSettings/printerSettings1.bin");
+    let drawing: mutable opc_part = part(&"/xl/drawings/drawing1.xml", &"application/vnd.openxmlformats-officedocument.drawing+xml", &"<d/>");
+    drawing.relate(&concat(&office, &"image"), &"../media/image1.png");
+    let parts: vector opc_part = [
+        main, first, drawing,
+        part(&"/xl/worksheets/sheet2.xml", &sheet_type, &concat3(&"<worksheet ", &namespaces, &"><sheetData/></worksheet>")),
+        part(&"/xl/chartsheets/sheet1.xml", &"application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml", &"<chartsheet/>"),
+        part(&"/xl/media/image1.png", &"image/png", &"picture"), part(&"/xl/printerSettings/printerSettings1.bin", &"application/octet-stream", &"printer"),
+        part(&"/xl/vbaProject.bin", &"application/vnd.ms-office.vbaProject", &"macros"), part(&"/docProps/custom.xml", &"application/xml", &"<custom/>"),
+        part(&"/xl/styles.xml", &"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml", &join(&[
+            "<styleSheet ", copy_text(&namespaces), "><numFmts count=\"1\"><numFmt numFmtId=\"170\" formatCode=\"0.0\"/></numFmts><fonts count=\"1\"><font><b/></font></fonts>",
+            "<fills count=\"2\"><fill/><fill/></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs>",
+            "<cellXfs count=\"1\"><xf numFmtId=\"170\"><protection locked=\"0\"/></xf></cellXfs><dxfs count=\"1\"><dxf><font><i/></font></dxf></dxfs></styleSheet>"
+        ], &"")),
+        part(&"/xl/sharedStrings.xml", &"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml", &join(&[
+            "<sst ", copy_text(&namespaces), "><si><r><rPr><b/></rPr><t>bold</t></r><r><t> plain</t></r></si><si><t>", edge_text(), "</t></si></sst>"
+        ], &""))
+    ];
+    for one in parts { match package.add(one) with | ok(_) -> { } | err(_) -> { assert(false); }; }
+    return match write_opc_package(&package) with | ok(out) -> out | err(_) -> [];
+}
+
+def book(): workbook {
+    match read_workbook(&file()) with
+    | ok(found) -> { return found; }
+    | err(_) -> { assert(false); return new_workbook(); };
+}
+
+def written(book: &workbook): opc_package {
+    let out: vector u8 = match write_workbook(book) with | ok(found) -> found | err(_) -> [];
+    match read_opc_package(&out) with
+    | ok(package) -> { return package; }
+    | err(_) -> { assert(false); return new_opc_package(); };
+}
+
+@@test
+def unknown_content_is_kept(): unit {
+    let package: opc_package = written(&book());
+    for (name, content) in [
+        ("/xl/media/image1.png", "picture"), ("/xl/vbaProject.bin", "macros"), ("/docProps/custom.xml", "<custom/>"), ("/xl/printerSettings/printerSettings1.bin", "printer"),
+        ("/xl/chartsheets/sheet1.xml", "<chartsheet/>")
+    ] { assert(text_of(&package, &name) == content); }
+    let sheet: string = text_of(&package, &"/xl/worksheets/sheet1.xml");
+    for content in [
+        "zoomScale=\"80\"", "<selection activeCell=\"B2\"/>", "outlineLevel=\"1\"", "ht=\"20\" outlineLevel=\"2\"", "cm=\"1\"", "ref=\"C1:C2\" ca=\"1\"",
+        "<f t=\"dataTable\" ref=\"D1:D2\" r1=\"A1\"/><v>5</v>", "<filter val=\"a\"/>", "dxfId=\"0\"", "<formula>A1&gt;1</formula>", "paperSize=\"8\"", "<drawing o:id=\"rId1\"/>"
+    ] { assert(contains(&sheet, &content)); }
+    for content in ["appName=\"xl\"", "codeName=\"Book\"", "lockStructure=\"1\"", "tabRatio=\"700\"", "activeTab=\"2\"", "iterate=\"1\"", "uri=\"x\"", "comment=\"note\"", "localSheetId=\"2\""] {
+        assert(holds(&package, &"/xl/workbook.xml", &content));
+    }
+    assert(holds(&package, &"/xl/sharedStrings.xml", &"<si><r><rPr><b/></rPr><t>bold</t></r><r><t> plain</t></r></si>"));
+    assert(holds(&package, &"/xl/sharedStrings.xml", &edge_text()));
+    assert(holds(&package, &"/xl/styles.xml", &"<protection locked=\"0\"/>") && holds(&package, &"/xl/styles.xml", &"<dxf><font><i/></font></dxf>"));
+}
+
+@@test
+def new_styles_come_after_those_of_the_file(): unit {
+    let changed: mutable workbook = book();
+    let look: mutable cell_style = new_cell_style();
+    look.set_italic(true);
+    look.set_number_format(&"0.000");
+    assert(changed.add_style(look) == 1);
+    let package: opc_package = written(&changed);
+    for content in ["<fonts count=\"2\"><font><b/></font><font><i/>", "<numFmt numFmtId=\"170\" formatCode=\"0.0\"/><numFmt numFmtId=\"171\" formatCode=\"0.000\"/>", "<cellXfs count=\"2\">", "numFmtId=\"171\" fontId=\"1\""] {
+        assert(holds(&package, &"/xl/styles.xml", &content));
+    }
+}
+
+@@test
+def a_cell_that_changes_leaves_its_old_form(): unit {
+    let changed: mutable workbook = book();
+    let sheet: mutable worksheet = clone(&(*changed.sheets())[0]);
+    sheet.set_text(0, 0, &"new");
+    sheet.set_number(0, 2, 3.0);
+    sheet.set_number(0, 3, 4.0);
+    sheet.set_filter(none());
+    changed.replace_sheet(0, sheet);
+    let out: opc_package = written(&changed);
+    for content in ["cm=\"1\"", "dataTable", "<filter "] { assert(!holds(&out, &"/xl/worksheets/sheet1.xml", &content)); }
+    assert(!holds(&out, &"/xl/sharedStrings.xml", &"<rPr>") && holds(&out, &"/xl/worksheets/sheet1.xml", &"dxfId=\"0\""));
+}
+
+// A picture belongs to one sheet, so the copy goes without it. What names no part goes with the copy.
+@@test
+def a_copy_of_a_sheet_goes_without_its_parts(): unit {
+    let changed: mutable workbook = book();
+    let copy: mutable worksheet = clone(&(*changed.sheets())[0]);
+    copy.set_name(&"Copy");
+    changed.add_sheet(copy);
+    let package: opc_package = written(&changed);
+    assert(!holds(&package, &"/xl/worksheets/sheet3.xml", &"drawing") && holds(&package, &"/xl/worksheets/sheet3.xml", &"<pageSetup paperSize=\"8\"/>"));
+    assert(holds(&package, &"/xl/worksheets/sheet1.xml", &"<drawing ") && holds(&package, &"/xl/workbook.xml", &"name=\"Copy\" sheetId=\"8\""));
+}
+
+// The styles and parts a sheet names are those of its own workbook.
+@@test
+def a_sheet_from_elsewhere_brings_only_its_model(): unit {
+    let other: mutable workbook = new_workbook();
+    other.add_sheet(clone(&(*book().sheets())[0]));
+    let package: opc_package = written(&other);
+    for content in ["dxfId", "drawing", "cm="] { assert(!holds(&package, &"/xl/worksheets/sheet1.xml", &content)); }
+    assert(holds(&package, &"/xl/worksheets/sheet1.xml", &"SORT(A1:A2)"));
+}

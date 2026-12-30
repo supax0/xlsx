@@ -3,6 +3,7 @@ module cell { ar: خلية };
 module dates { ar: تواريخ };
 module error { ar: أخطاء };
 module formula { ar: صيغة };
+module kept { ar: المحفوظ };
 module reader { ar: قارئ };
 module string_escape { ar: هروب_النص };
 module style { ar: نمط };

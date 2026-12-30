@@ -49,7 +49,9 @@ supax add xlsx
 
 - Formulas are not calculated; the program that opens the file does it.
 - Text never becomes a formula, even when it starts with an equals sign. That does not protect someone who exports the sheet to CSV and opens it again.
-- Charts, images, comments, tables, conditional formats, data validation and page setup are neither read nor written: they are lost when a file is read and written again.
+- Charts, images, comments, tables, conditional formats, data validation, page setup, chart sheets, macros and fonts inside a text are not modelled. A file that is read and written again keeps them as they were.
+- They stay with their file: a sheet added to another workbook goes without them, and a second copy of a sheet in its own workbook goes without its images, comments and tables.
+- A digital signature is not kept, for the file is no longer the one that was signed. Of a file of the strict edition of the standard, only what the package models is kept.
 - Dates in a workbook have no time zone.
 
 ## License
